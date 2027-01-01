@@ -3735,6 +3735,7 @@ bool InstrRefBasedLDV::ExtendRanges(MachineFunction &MF,
   MRI = &MF.getRegInfo();
   TII = MF.getSubtarget().getInstrInfo();
   TFI = MF.getSubtarget().getFrameLowering();
+  CalleeSavedRegs.clear();
   TFI->getCalleeSaves(MF, CalleeSavedRegs);
   MFI = &MF.getFrameInfo();
   LS.scanFunction(MF);

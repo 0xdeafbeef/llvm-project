@@ -2260,6 +2260,7 @@ bool VarLocBasedLDV::ExtendRanges(MachineFunction &MF,
   TRI = MF.getSubtarget().getRegisterInfo();
   TII = MF.getSubtarget().getInstrInfo();
   TFI = MF.getSubtarget().getFrameLowering();
+  CalleeSavedRegs.clear();
   TFI->getCalleeSaves(MF, CalleeSavedRegs);
   this->ShouldEmitDebugEntryValues = ShouldEmitDebugEntryValues;
 

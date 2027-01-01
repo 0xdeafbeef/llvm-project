@@ -61,6 +61,17 @@ static cl::opt<unsigned> InputDbgValueLimit(
     cl::init(50000), cl::Hidden);
 
 namespace {
+struct LiveDebugValues {
+  LiveDebugValues();
+  ~LiveDebugValues() = default;
+  bool run(MachineFunction &MF, bool ShouldEmitDebugEntryValues);
+
+private:
+  std::unique_ptr<LDVImpl> InstrRefImpl;
+  std::unique_ptr<LDVImpl> VarLocImpl;
+  MachineDominatorTree MDT;
+};
+
 /// Generic LiveDebugValues pass. Calls through to VarLocBasedLDV or
 /// InstrRefBasedLDV to perform location propagation, via the LDVImpl
 /// base class.
@@ -79,13 +90,9 @@ public:
     AU.addRequired<TargetPassConfig>();
     MachineFunctionPass::getAnalysisUsage(AU);
   }
-};
-
-struct LiveDebugValues {
-  bool run(MachineFunction &MF, bool ShouldEmitDebugEntryValues);
 
 private:
-  MachineDominatorTree MDT;
+  LiveDebugValues Impl;
 };
 } // namespace
 
@@ -98,6 +105,12 @@ INITIALIZE_PASS(LiveDebugValuesLegacy, DEBUG_TYPE, "Live DEBUG_VALUE analysis",
 
 /// Default construct and initialize the pass.
 LiveDebugValuesLegacy::LiveDebugValuesLegacy() : MachineFunctionPass(ID) {}
+
+LiveDebugValues::LiveDebugValues() {
+  InstrRefImpl =
+      std::unique_ptr<LDVImpl>(llvm::makeInstrRefBasedLiveDebugValues());
+  VarLocImpl = std::unique_ptr<LDVImpl>(llvm::makeVarLocBasedLiveDebugValues());
+}
 
 PreservedAnalyses
 LiveDebugValuesPass::run(MachineFunction &MF,
@@ -116,9 +129,8 @@ LiveDebugValuesPass::run(MachineFunction &MF,
 bool LiveDebugValuesLegacy::runOnMachineFunction(MachineFunction &MF) {
   auto *TPC = &getAnalysis<TargetPassConfig>();
   const Module *M = MF.getFunction().getParent();
-  return LiveDebugValues().run(
-      MF, TPC->getTM<TargetMachine>().shouldEmitDebugEntryValues(
-              M->getDebuggerTuning()));
+  return Impl.run(MF, TPC->getTM<TargetMachine>().shouldEmitDebugEntryValues(
+                          M->getDebuggerTuning()));
 }
 
 bool LiveDebugValues::run(MachineFunction &MF,
@@ -131,14 +143,13 @@ bool LiveDebugValues::run(MachineFunction &MF,
   // Allow the user to force selection of InstrRef LDV.
   InstrRefBased |= ForceInstrRefLDV;
 
-  std::unique_ptr<LDVImpl> TheImpl(InstrRefBased
-                                       ? makeInstrRefBasedLiveDebugValues()
-                                       : makeVarLocBasedLiveDebugValues());
+  LDVImpl *TheImpl = &*VarLocImpl;
 
   MachineDominatorTree *DomTree = nullptr;
   if (InstrRefBased) {
     DomTree = &MDT;
     MDT.recalculate(MF);
+    TheImpl = &*InstrRefImpl;
   }
 
   return TheImpl->ExtendRanges(MF, DomTree, ShouldEmitDebugEntryValues,
